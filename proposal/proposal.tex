@@ -1,0 +1,260 @@
+% YZV406E Robotics -- Fall 2026 -- Project Proposal (Round 1)
+% Self-contained: compiles with `pdflatex proposal.tex` (run twice); no .bib or image files needed.
+% Page budget: max 4 pages of content + 1 page of references.
+\documentclass[conference,a4paper]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\ours}{FAR-LLM}
+
+\begin{document}
+
+\title{Solver-Backed, Failure-Aware Re-Allocation for\\ LLM-Based Multi-Robot Task Planning}
+
+\author{%
+\IEEEauthorblockN{Azizagha Majidov}
+\IEEEauthorblockA{150230910\\ majidov23@itu.edu.tr}
+\and
+\IEEEauthorblockN{Azra Demir}
+\IEEEauthorblockA{150250711\\ demira25@itu.edu.tr}
+\and
+\IEEEauthorblockN{Gaffar Dulkadir}
+\IEEEauthorblockA{150210306\\ dulkadir21@itu.edu.tr}
+}
+
+\IEEEspecialpapernotice{YZV406E Robotics, Fall 2026 --- Project Proposal (Round 1)}
+
+\maketitle
+
+\begin{abstract}
+Large language models (LLMs) can turn a natural-language instruction into a plan for a team of heterogeneous robots, but current pipelines such as SMART-LLM generate the plan once and execute it open loop: a single failed action, a robot that drops out, or an object that is not where it was expected causes the whole task to fail. Allocation is also delegated to the LLM itself, which gives no guarantee of feasibility or efficiency and makes small, locally runnable models unreliable. We propose \ours{}, which keeps the LLM for what it does well---decomposing the instruction into a typed task graph---and moves coalition formation, allocation and scheduling into a makespan-aware constraint solver. An execution monitor detects failures in simulation and triggers a fast local re-allocation, calling the LLM again only when the task graph itself must change. We evaluate on SMART-LLM's AI2-THOR benchmark, extended with a reproducible failure-injection protocol, using 7--8B open-weight models on a single consumer GPU.
+\end{abstract}
+
+\section{Problem Description and Primary Reference Paper}
+
+\textbf{Problem.} Multi-robot task allocation (MRTA) decides which robot, or coalition of robots, performs which subtask and when, so that a team completes a mission efficiently~\cite{gerkey2004,korsah2013}. Classical and learning-based MRTA methods, including recent attention-based schedulers for heterogeneous teams~\cite{dai2025heteromrta}, assume the set of tasks is given. In service and household settings the mission arrives as a natural-language instruction (e.g., ``wash the apple and put it in the fridge, then turn off the lights''), so the robots must first decompose it into subtasks, match subtasks to robot skills, order them, and execute them in parallel. LLMs have made this decomposition possible~\cite{liu2023llmp,huang2022inner}, and recent work coordinates robot teams through LLM dialogue~\cite{mandi2024roco} or centralized and decentralized prompting~\cite{chen2024scalable}. However, the resulting plans are brittle: in a real team, actions fail, robots become unavailable and the world changes during execution. \emph{We address how an LLM-based multi-robot planner can recover from such execution-time failures by re-allocating work, without re-planning from scratch and without relying on large proprietary models.}
+
+\textbf{Primary reference paper.} We build on \emph{SMART-LLM: Smart Multi-Agent Robot Task Planning using Large Language Models} by Kannan, Venkatesh and Min, IROS 2024~\cite{kannan2024smart}. SMART-LLM uses few-shot ``Pythonic'' prompts to run four stages with an LLM: task decomposition, coalition formation, task allocation, and generation of executable code that runs on multiple simulated robots in AI2-THOR~\cite{kolve2017ai2thor}. The authors also release a benchmark of 36 instructions in four categories (Elemental, Simple, Compound, Complex) with 1--4 heterogeneous robots and symbolic ground-truth goal states. With GPT-4, SMART-LLM reaches a success rate (SR) of 0.71 on Complex tasks, against 0.14 for a rule-based allocator and 0.00 for random allocation applied to the same decomposition~\cite{kannan2024smart}.
+
+\textbf{Why this paper.} SMART-LLM was one of the first works to cover the full pipeline from language to multi-robot allocation and execution, and its benchmark has become a standard point of comparison: LaMMA-P (ICRA 2025)~\cite{zhang2025lammap}, LLaMAR (NeurIPS 2024)~\cite{nayak2024llamar} and LiP-LLM (RA-L 2025)~\cite{obata2025lipllm} all compare against it. With 344 citations on Semantic Scholar (Nov.~2026), it is among the most cited LLM-based MRTA papers of 2024. Its code and benchmark are public, so we can reproduce it as our baseline and change one component at a time.
+
+\section{Environment, Benchmark, and Dataset}
+
+\textbf{Simulator.} We use AI2-THOR~\cite{kolve2017ai2thor} (iTHOR household floor plans) in multi-agent mode, as in~\cite{kannan2024smart}. Each robot exposes a library of primitive skills (navigate to object, pick up, put, open/close, switch on/off, slice, \dots); robots differ in which skills they have. AI2-THOR suits our problem for three reasons: (i)~every action returns a success flag and full object metadata, which is exactly the signal an execution monitor needs; (ii)~the symbolic object state allows automatic computation of goal-condition metrics; and (iii)~it runs on a single consumer GPU.
+
+\textbf{Benchmark.} Our main benchmark is SMART-LLM's 36-task dataset, which allows a direct comparison with the original numbers. Because it was designed for open-loop execution, it contains no execution-time disturbances, so we add a \emph{perturbed} version of it (Sec.~\ref{sec:eval}) with fixed random seeds, ensuring every method faces the same failures. As a stretch goal for generalization, we will also evaluate on MAT-THOR~\cite{zhang2025lammap} (70 tasks over 5 floor plans), which addresses the criticism that each SMART-LLM task uses a single floor plan~\cite{nayak2024llamar}.
+
+\textbf{Models and compute.} We run 7--8B open-weight instruction-tuned models (Qwen2.5-7B-Instruct~\cite{qwen2025}, Llama-3.1-8B-Instruct~\cite{grattafiori2024llama3}) with 4-bit quantization on one consumer GPU. The constraint solver (Google OR-Tools CP-SAT~\cite{ortools}) runs on CPU. A small, capped API budget is reserved for a large-model reference run on a subset of the tasks.
+
+\section{Challenges and Limitations}
+
+A critical reading of~\cite{kannan2024smart} and its follow-ups reveals four limitations that motivate our project.
+
+\textbf{L1 -- Open-loop execution.} SMART-LLM generates the complete multi-robot program before execution and never revisits it. Any failed action, unavailable robot or unexpected object location makes the episode fail. The authors themselves name ``dynamic task allocation among robots'' as future work, and LLaMAR~\cite{nayak2024llamar} explicitly criticizes the ``plan-and-execute'' design. LaMMA-P~\cite{zhang2025lammap} likewise ``assumes fully observable, static environments'' and lists adaptive re-planning as open.
+
+\textbf{L2 -- Allocation as free-form text generation.} Coalition formation and allocation are produced by prompting, so nothing guarantees that the assigned robot has the required skills, that ordering constraints are respected, or that work is spread to minimize completion time. The paper reports that the LLM struggles with sequencing and team assignment, that adding more prompt examples is limited by token budgets, and that results vary widely across runs on Complex tasks (e.g., SR $0.48\pm0.40$ over five runs). Its metrics also include no completion-time measure: Robot Utilization checks whether the right number of robot transitions occurred, not whether the team was efficient.
+
+\textbf{L3 -- Dependence on large models.} The reported results rely on GPT-4-class or 70B-parameter models. LaMMA-P~\cite{zhang2025lammap} shows that with an 8B model, LLM-centric pipelines collapse on harder tasks (SR 0.15 on Complex vs.\ 0.77 with GPT-4o). Requiring a large cloud model adds cost and latency and prevents on-board deployment.
+
+\textbf{L4 -- Evaluation without disturbances.} Because every benchmark episode is nominal, robustness cannot be measured at all, so a planner that recovers from failures and one that does not get the same score.
+
+\textbf{Positioning.} LaMMA-P (LLM $\to$ PDDL $\to$ classical planner)~\cite{zhang2025lammap} and LiP-LLM (LLM dependency graph + linear programming)~\cite{obata2025lipllm} already show that pairing an LLM with a symbolic solver beats LLM-only allocation; we do not claim that pairing as new. LLaMAR~\cite{nayak2024llamar} closes the loop, but it calls the language model four times per step, which is expensive and slow. Our novelty is \emph{event-triggered, solver-based re-allocation} during execution, which calls the LLM only when the task structure must change. We also study this design with small open models and under a controlled failure protocol.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize, node distance=8mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=11mm, text width=20.5mm, inner sep=1.5pt},
+  new/.style={box, fill=gray!20},
+  arr/.style={-{Stealth[length=1.8mm]}, semithick},
+  lbl/.style={font=\scriptsize, align=center}]
+\node[box] (in) {Instruction,\\ scene objects,\\ robot skills};
+\node[box, right=of in] (dec) {LLM decomposer\\ \emph{(schema-}\\ \emph{constrained)}};
+\node[new, right=of dec] (val) {Graph validator\\ (skills, objects,\\ acyclicity)};
+\node[new, right=of val] (alloc) {CP-SAT\\ allocator \& sched.\\ (min.\ makespan)};
+\node[box, right=of alloc] (exe) {Multi-robot\\ executor\\ (AI2-THOR)};
+\node[new, right=of exe] (mon) {Execution\\ monitor (event\\ detection)};
+\draw[arr] (in) -- (dec);
+\draw[arr] (dec) -- node[lbl, above]{$G$} (val);
+\draw[arr] (val) -- node[lbl, above]{$G$} (alloc);
+\draw[arr] (alloc) -- node[lbl, above]{plan} (exe);
+\draw[arr] (exe) -- node[lbl, above]{state} (mon);
+\draw[arr] (val.south) -- ++(0,-3.5mm) -| node[lbl, pos=0.25, below]{errors $\to$ repair prompt ($\le$3 rounds)} (dec.south);
+\draw[arr] (mon.south) -- ++(0,-3.5mm) -| node[lbl, pos=0.25, below]{action failure / robot dropout $\to$ local re-solve (warm start, no LLM call)} (alloc.south);
+\draw[arr] (mon.north) -- ++(0,4mm) -| node[lbl, pos=0.25, above]{missing object / unmet precondition $\to$ revise affected subgraph} (dec.north);
+\end{tikzpicture}
+\caption{Overview of \ours{}. White boxes correspond to stages that SMART-LLM~\cite{kannan2024smart} already performs with prompting; shaded boxes are our additions. The LLM only produces and revises the task graph $G$; allocation and re-allocation are solved exactly by CP-SAT.}
+\label{fig:overview}
+\end{figure*}
+
+\section{Proposed Method and Novel Contributions}
+
+\ours{} (Failure-Aware Re-allocation, Fig.~\ref{fig:overview}) keeps SMART-LLM's simulator, skills and task interface, and changes three things: what the LLM outputs, who allocates, and what happens when execution deviates.
+
+\textbf{A. Task-graph decomposition.} Instead of free-form Python, the LLM outputs a task graph $G=(V,E)$ in JSON. Each subtask $v\in V$ lists its skill sequence, the required skill set $K_v$, the target object(s) and the expected effects, and the edges $E$ encode precedence. Decoding is constrained by a grammar derived from the JSON schema, in which skill names and object IDs are enumerated from the robot library and the current scene~\cite{willard2023outlines}. This makes the output syntactically valid and grounded by construction, which matters most for small models (L3). For the instruction ``put the apple in the fridge and turn off the light'', one node of $G$ is:
+{\scriptsize
+\begin{verbatim}
+{"id": "s2", "skills": ["GoToObject", "PickupObject",
+  "GoToObject", "PutObject"], "requires": ["pick","place"],
+ "objects": ["Apple", "Fridge"], "after": ["s1"],
+ "effects": ["inside(Apple, Fridge)"]}
+\end{verbatim}}
+\noindent where \texttt{s1} opens the fridge, and a third node, independent of both, switches off the light. This node does not say which robot executes it; that decision is left to the solver.
+
+\textbf{B. Validation and repair.} A symbolic validator checks that $G$ is acyclic, that every referenced object exists, and that every subtask can be covered by at least one coalition of the available robots. Violations are returned to the LLM as structured error messages for up to three repair rounds. The validator never uses the benchmark's ground-truth goal states, which are reserved for evaluation.
+
+\textbf{C. Constraint-based allocation.} Given robots $\mathcal{R}$ with skill sets $S(r)$, durations $d_v$ (number of primitive actions) and travel times $\tau$ estimated from shortest paths on AI2-THOR's reachable-position grid, we solve
+\begin{align}
+\min_{y,s}\;& T_{\max} + \lambda \textstyle\sum_{v,r} y_{v,r} \label{eq:obj}\\
+\text{s.t. }& \textstyle\sum_{r:\,k\in S(r)} y_{v,r}\ge 1 \qquad \forall v\in V,\;k\in K_v \nonumber\\
+& s_u + d_u \le s_v \qquad\qquad\;\;\; \forall (u,v)\in E \nonumber\\
+& \mathrm{NoOverlap}_\tau\big(\{[s_v, s_v{+}d_v] : y_{v,r}=1\}\big) \quad \forall r \nonumber\\
+& T_{\max} \ge s_v + d_v \qquad\qquad\;\; \forall v\in V, \nonumber
+\end{align}
+where $y_{v,r}\in\{0,1\}$ assigns robot $r$ to subtask $v$ (members of a coalition share the start time $s_v$), and $\lambda$ penalizes unnecessarily large coalitions. We encode this with optional interval variables in CP-SAT~\cite{ortools}. Instances in this benchmark are small (tens of subtasks, at most four robots), so we expect solutions within a 2\,s time limit. This replaces SMART-LLM's prompted coalition formation and allocation with a feasible, makespan-aware schedule (addresses L2).
+
+\textbf{D. Closed-loop monitoring and re-allocation.} The monitor checks each action's success flag and each subtask's expected effects against the simulator state. It handles three events (addresses L1): (i)~\emph{action failure}: retry once, then mark the subtask failed and re-assign it; (ii)~\emph{robot dropout}: remove the robot from $\mathcal{R}$; (iii)~\emph{precondition violation} (e.g., object not found): send the LLM a compact description of the state difference so it revises only the affected subgraph, then validate it again. In all three cases, finished subtasks are removed, subtasks in progress on healthy robots are fixed, and~\eqref{eq:obj} is re-solved over the remainder, using the previous schedule as a warm-start hint. Only event~(iii) calls the LLM, which keeps its cost far below that of per-step re-prompting~\cite{nayak2024llamar}. In the example above, suppose the robot assigned to \texttt{s2} drops out after \texttt{s1} is done. The solver moves \texttt{s2} to another robot that has the pick and place skills, delaying the light subtask if that robot was assigned it, and no LLM call is made. If instead the apple is not at its expected location, only \texttt{s2} is sent back to the LLM for revision.
+
+\textbf{Expected contributions.}
+\begin{itemize}
+\item[\textbf{C1}] A closed-loop, event-triggered re-allocation layer for LLM-based multi-robot planning that repairs locally with a constraint solver instead of re-planning from scratch.
+\item[\textbf{C2}] A reproducible failure-injection protocol for the SMART-LLM benchmark (and MAT-THOR), released as open source, that makes robustness measurable (addresses L4).
+\item[\textbf{C3}] A systematic study of schema-constrained decoding and validator-guided repair with 7--8B open-weight models on one consumer GPU, with an LLM cost analysis (addresses L3).
+\end{itemize}
+
+\section{Research Questions and Evaluation Plan}
+\label{sec:eval}
+
+\begin{itemize}
+\item[\textbf{RQ1}] Under injected execution failures, how much does local, solver-based re-allocation improve success and goal completion over open-loop SMART-LLM and over naive full re-planning, and at what LLM-call cost?
+\item[\textbf{RQ2}] With the same small backbone, does makespan-aware CP-SAT allocation over a validated task graph improve success and reduce makespan compared with LLM-based allocation?
+\item[\textbf{RQ3}] How much of the gap between 7--8B open-weight models and the large-model results reported in~\cite{kannan2024smart} is closed by schema-constrained decoding and validator-guided repair?
+\end{itemize}
+
+\textbf{Baselines and ablations.} Table~\ref{tab:methods} lists the compared methods. All of them use the same backbone and the same skill library. B1 isolates the value of local repair over re-running the whole pipeline. A1 and A2 isolate the monitor and the solver, respectively.
+
+\begin{table}[t]
+\caption{Compared methods (same LLM backbone unless noted)}
+\label{tab:methods}
+\centering\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}L{2.05cm}L{1.95cm}L{1.3cm}L{2.45cm}@{}}
+\toprule
+Method & Decomposition & Allocation & Execution feedback\\
+\midrule
+SMART-LLM~\cite{kannan2024smart} & few-shot LLM & few-shot LLM & none (open loop)\\
+B1: \cite{kannan2024smart} + full re-plan & few-shot LLM & few-shot LLM & re-run whole pipeline on failure\\
+B2: LaMMA-P~\cite{zhang2025lammap}$^\dagger$ & LLM $\to$ PDDL & Fast Downward & none\\
+A1: ours, open loop & constrained + validator & CP-SAT & none\\
+A2: ours, greedy & constrained + validator & greedy & local re-allocation\\
+\textbf{\ours{}} & constrained + validator & CP-SAT & local re-alloc.\ + graph revision\\
+\bottomrule
+\multicolumn{4}{@{}l}{\scriptsize $^\dagger$Stretch goal, run with its released code if time permits.}
+\end{tabular}
+\end{table}
+
+\textbf{Metrics.} We report SMART-LLM's five metrics as defined in~\cite{kannan2024smart}: Success Rate (SR), Task Completion Rate (TCR), Goal Condition Recall (GCR), Robot Utilization (RU) and Executability (Exe). We add three: \emph{Makespan}, the number of parallel simulator steps until completion; \emph{Recovery Rate}, SR under perturbation divided by nominal SR; and \emph{LLM cost}, the number of calls, input/output tokens and planning wall-clock time per episode.
+
+\textbf{Perturbation protocol.} For every task with at least two robots, we inject: (P1)~action failures with probability $p\in\{0.05, 0.1, 0.2\}$ per primitive action; (P2)~dropout of one robot at a random step in the first half of the nominal schedule; (P3)~relocation of one task-relevant object to another receptacle before it is used. Seeds are fixed so all methods face identical perturbations.
+
+\textbf{Experiments.} \emph{E1 (nominal, RQ2):} all methods on the unperturbed benchmark. \emph{E2 (robustness, RQ1):} all methods under P1--P3, separately and combined. \emph{E3 (backbones, RQ3):} \ours{} and SMART-LLM with Qwen2.5-7B and Llama-3.1-8B, with and without constrained decoding and repair, plus one large-model API reference on a subset. Each configuration runs five times per task, matching~\cite{kannan2024smart}. We report mean $\pm$ standard deviation and use paired Wilcoxon signed-rank tests across tasks with Holm correction.
+
+\textbf{Hypotheses.} H1: \ours{} retains a substantially higher SR than open-loop SMART-LLM under P1--P3 and matches B1 with fewer LLM calls. H2: CP-SAT allocation reduces makespan at equal or better SR than LLM allocation. H3: constrained decoding and repair markedly reduce invalid plans (Exe) for 7--8B models.
+
+\section{Scope, Timeline and Risks}
+
+\textbf{Scope.} The project is simulation-only, and, as in~\cite{kannan2024smart}, perception uses the simulator's object metadata, so perception errors are out of scope. The \emph{minimum deliverable} consists of a reproduction of SMART-LLM, C1 and C2 on the 36-task benchmark with one open-weight model, and experiments E1 and E2. The \emph{stretch goals} are MAT-THOR, the LaMMA-P baseline and a second backbone.
+
+\begin{table}[h]
+\caption{Work plan (presentations on 30.12.2026)}
+\label{tab:plan}
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lp{5.95cm}@{}}
+\toprule
+Week & Milestone (owner) \\
+\midrule
+11--17 Nov & Set up AI2-THOR and a local LLM server; reproduce SMART-LLM (all) \\
+18--24 Nov & Schema and constrained decoder, validator (AD); CP-SAT model (GD); executor hooks and failure injection (AM) \\
+25 Nov--1 Dec & Integration; E1 nominal experiments (GD) \\
+2--8 Dec & Monitor and re-allocation; E2 robustness experiments (AM) \\
+9--15 Dec & E3 backbone study and ablations (AD); MAT-THOR stretch goal \\
+16--29 Dec & Statistical analysis, final report, presentation (all) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Risks and mitigation.} (i)~The SMART-LLM repository was last updated in May 2024 and targets the OpenAI API, so we will pin package versions, reproduce the baseline in the first week, and report our reproduced numbers as the baseline if they differ from the paper. (ii)~If 7--8B models cannot decompose the Complex tasks even with constraints, we will switch to a low-cost API model for decomposition only. C1 and C2 do not depend on which model performs decomposition. (iii)~The simulator and the LLM compete for GPU memory, so we will run them as separate processes with 4-bit weights and reduced rendering resolution.
+
+\section{Team Roles and Individual Contributions}
+
+\begin{itemize}
+\item \textbf{Azizagha Majidov (AM)} -- \emph{Simulation and execution:} AI2-THOR setup, reproduction of SMART-LLM, multi-robot executor, execution monitor and the failure-injection protocol (C2); leads E2.
+\item \textbf{Azra Demir (AD)} -- \emph{Language-model components:} local model serving, task-graph schema, constrained decoding, validator and repair loop, graph-revision prompts (C3); leads E3.
+\item \textbf{Gaffar Dulkadir (GD)} -- \emph{Allocation and evaluation:} CP-SAT formulation, travel-time estimation, re-allocation (C1), baselines B1/A2, metrics and statistics pipeline; leads E1.
+\end{itemize}
+All members share writing of the report and the presentation. Each member's contributions will be tracked through version-control history and documented in a contribution table in the final report.
+
+\begin{thebibliography}{99}
+\footnotesize
+
+\bibitem{gerkey2004}
+B.~P. Gerkey and M.~J. Matari\'{c}, ``A formal analysis and taxonomy of task allocation in multi-robot systems,'' \emph{Int. J. Robot. Res.}, vol.~23, no.~9, pp.~939--954, 2004.
+
+\bibitem{korsah2013}
+G.~A. Korsah, A.~Stentz, and M.~B. Dias, ``A comprehensive taxonomy for multi-robot task allocation,'' \emph{Int. J. Robot. Res.}, vol.~32, no.~12, pp.~1495--1512, 2013.
+
+\bibitem{dai2025heteromrta}
+W.~Dai, A.~Rai, Y.~Chiun, Y.~Cao, and G.~Sartoretti, ``Heterogeneous multi-robot task allocation and scheduling via reinforcement learning,'' \emph{IEEE Robot. Autom. Lett.}, vol.~10, no.~3, pp.~2654--2661, 2025.
+
+\bibitem{liu2023llmp}
+B.~Liu, Y.~Jiang, X.~Zhang, Q.~Liu, S.~Zhang, J.~Biswas, and P.~Stone, ``LLM+P: Empowering large language models with optimal planning proficiency,'' arXiv:2304.11477, 2023.
+
+\bibitem{huang2022inner}
+W.~Huang \emph{et~al.}, ``Inner monologue: Embodied reasoning through planning with language models,'' in \emph{Proc. Conf. Robot Learn. (CoRL)}, PMLR~205, 2022.
+
+\bibitem{mandi2024roco}
+Z.~Mandi, S.~Jain, and S.~Song, ``RoCo: Dialectic multi-robot collaboration with large language models,'' in \emph{Proc. IEEE Int. Conf. Robot. Autom. (ICRA)}, 2024, doi:~10.1109/ICRA57147.2024.10610855.
+
+\bibitem{chen2024scalable}
+Y.~Chen, J.~Arkin, Y.~Zhang, N.~Roy, and C.~Fan, ``Scalable multi-robot collaboration with large language models: Centralized or decentralized systems?'' in \emph{Proc. IEEE Int. Conf. Robot. Autom. (ICRA)}, 2024, doi:~10.1109/ICRA57147.2024.10610676.
+
+\bibitem{kannan2024smart}
+S.~S. Kannan, V.~L.~N. Venkatesh, and B.-C. Min, ``SMART-LLM: Smart multi-agent robot task planning using large language models,'' in \emph{Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS)}, 2024, pp.~12140--12147, doi:~10.1109/IROS58592.2024.10802322. Code: \url{https://github.com/SMARTlab-Purdue/SMART-LLM}
+
+\bibitem{kolve2017ai2thor}
+E.~Kolve \emph{et~al.}, ``AI2-THOR: An interactive 3D environment for visual AI,'' arXiv:1712.05474, 2017.
+
+\bibitem{zhang2025lammap}
+X.~Zhang, H.~Qin, F.~Wang, Y.~Dong, and J.~Li, ``LaMMA-P: Generalizable multi-agent long-horizon task allocation and planning with LM-driven PDDL planner,'' in \emph{Proc. IEEE Int. Conf. Robot. Autom. (ICRA)}, 2025, doi:~10.1109/ICRA55743.2025.11127951.
+
+\bibitem{nayak2024llamar}
+S.~Nayak \emph{et~al.}, ``Long-horizon planning for multi-agent robots in partially observable environments,'' in \emph{Adv. Neural Inf. Process. Syst. (NeurIPS)}, 2024.
+
+\bibitem{obata2025lipllm}
+K.~Obata \emph{et~al.}, ``LiP-LLM: Integrating linear programming and dependency graph with large language models for multi-robot task planning,'' \emph{IEEE Robot. Autom. Lett.}, vol.~10, pp.~1122--1129, 2025, doi:~10.1109/LRA.2024.3518105.
+
+\bibitem{qwen2025}
+Qwen Team, ``Qwen2.5 technical report,'' arXiv:2412.15115, 2024.
+
+\bibitem{grattafiori2024llama3}
+A.~Grattafiori \emph{et~al.}, ``The Llama 3 herd of models,'' arXiv:2407.21783, 2024.
+
+\bibitem{ortools}
+L.~Perron and F.~Didier, ``CP-SAT,'' Google OR-Tools. [Online]. Available: \url{https://developers.google.com/optimization/cp/cp_solver}
+
+\bibitem{willard2023outlines}
+B.~T. Willard and R.~Louf, ``Efficient guided generation for large language models,'' arXiv:2307.09702, 2023.
+
+\end{thebibliography}
+
+\end{document}
