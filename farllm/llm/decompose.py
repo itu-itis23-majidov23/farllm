@@ -100,3 +100,94 @@ def decompose(llm: LLM, instruction, env, robots, constrained=True, repair_round
                         "\nReturn the corrected complete task graph JSON."}]
         info["rounds"] = rnd + 1
     return best[0], info
+
+
+REVISE = """Execution feedback: subtask {sid} ("{desc}") failed at action {action}: {err}.
+State changes observed since planning: {diff}
+Completed subtasks: {done}.
+Remaining plan: {remaining}
+Rewrite subtask {sid} as ONE replacement subtask with id s{next_id} that still achieves its goal from the current state.
+Put every extra action it needs (for example going to and opening a closed container before picking an object up) inside this one subtask, before the original actions.
+Keep its "after" as in {sid}. Output the JSON with exactly one goal and one subtask."""
+
+
+def revise(llm: LLM, instruction, graph, failed, action, err, diff, done, env, robots, repair_rounds=3):
+    """Event (iii): ask the LLM to rewrite only the failed subtask; validate the spliced graph."""
+    types_ = env.object_types()
+    skills = sorted(set().union(*[set(r.skills) for r in robots]))
+    remaining = [s for s in graph.subtasks if s.id not in done]
+    next_id = 1 + max([int(s.id[1:]) for s in graph.subtasks if s.id[1:].isdigit()] + [0])
+    msgs = build_messages(instruction, types_, skills)
+    msgs.append({"role": "assistant", "content": json.dumps(graph_to_prompt_json(graph))})
+    msgs.append({"role": "user", "content": REVISE.format(
+        sid=failed.id, desc=failed.description, action=action, err=err, diff=diff or "none",
+        done=", ".join(sorted(done)) or "none", remaining=json.dumps(graph_to_prompt_json(TaskGraph(remaining))),
+        next_id=next_id)})
+    schema = task_graph_schema(types_, max_subtasks=1)
+    info = {"rounds": 0, "errors": [], "valid": False}
+    best = None
+    for rnd in range(repair_rounds + 1):
+        text = llm.chat(msgs, schema=schema, max_tokens=1500, tag=f"revise{rnd}")
+        d = parse_json(text) or {"subtasks": []}
+        new = TaskGraph.from_json(d).subtasks
+        g = splice(graph, failed.id, new, done)
+        errs = validate(TaskGraph([s for s in g.subtasks if s.id not in done]), env, robots) if new else ["No subtasks returned."]
+        errs += missing_effects(failed, new)
+        info["errors"].append(errs)
+        if best is None or len(errs) < best[1]:
+            best = (g, len(errs))
+        if not errs:
+            info["valid"] = True
+            info["rounds"] = rnd
+            return g, info
+        msgs = msgs + [{"role": "assistant", "content": text},
+                       {"role": "user", "content": "The replacement is invalid:\n- " + "\n- ".join(errs[:8]) +
+                        "\nReturn the corrected replacement subtask JSON."}]
+        info["rounds"] = rnd + 1
+    return best[0], info
+
+
+GOAL_PREDICATES = {"inside", "isSliced", "isOn", "isOff", "isBroken", "isCooked"}
+
+
+def _key(e):
+    from ..env.thor_env import norm
+    return (e.predicate, norm(e.obj), norm(e.target or ""))
+
+
+def missing_effects(failed, new_subs):
+    """The replacement must still achieve the goal effects of the failed subtask."""
+    from ..baselines.trace import derived_effects
+    want = [e for e in derived_effects(failed.actions) if e.predicate in GOAL_PREDICATES]
+    have = {_key(e) for s in new_subs for e in derived_effects(s.actions)}
+    return [f"The replacement must still achieve {e} (the goal of {failed.id})." for e in want if _key(e) not in have]
+
+
+def splice(graph, failed_id, new_subs, done):
+    """Replace subtask failed_id by new_subs; successors of failed_id now wait for all new subtasks."""
+    old = graph.by_id()[failed_id]
+    existing = {s.id for s in graph.subtasks} - {failed_id}
+    used = set(existing)
+    ren = {}
+    for s in new_subs:
+        nid = s.id
+        k = 1 + max([int(x[1:]) for x in used if x[1:].isdigit()] + [0])
+        if nid in used or not nid[1:].isdigit():
+            nid = f"s{k}"
+        ren[s.id] = nid
+        used.add(nid)
+    new_ids = set(ren.values())
+    out = []
+    for s in graph.subtasks:
+        if s.id == failed_id:
+            for n in new_subs:
+                n.id = ren[n.id]
+                n.after = [ren.get(u, u) for u in n.after if ren.get(u, u) in (existing | new_ids) and ren.get(u, u) != n.id]
+                if not any(u in new_ids for u in n.after):
+                    n.after = list(dict.fromkeys(n.after + [u for u in old.after if u in existing]))
+                out.append(n)
+            continue
+        if failed_id in s.after:
+            s.after = [u for u in s.after if u != failed_id] + sorted(new_ids)
+        out.append(s)
+    return TaskGraph(out, goals=graph.goals)
