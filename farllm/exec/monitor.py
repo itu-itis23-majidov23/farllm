@@ -205,3 +205,51 @@ class FarMonitor:
                 "isBroken": lambda o: o.get("isBroken"), "isCooked": lambda o: o.get("isCooked"),
                 "isHeld": lambda o: True}.get(e.predicate)
         return True if test is None else any(test(o) for o in objs)
+
+
+class ReplanMonitor:
+    """B1: on the first failure of any kind, stop and re-run the full SMART-LLM pipeline (with the same
+    state-difference text FAR-LLM receives), up to max_replans times; otherwise behave open-loop."""
+
+    def __init__(self, replan_fn, robots, env, snapshot, max_replans=2):
+        self.replan_fn, self.robots, self.env, self.snapshot = replan_fn, robots, env, snapshot
+        self.max_replans = max_replans
+        self.replans = 0
+        self.events = {"replan": 0}
+
+    def _replan(self, ex, t, reason, names):
+        if self.replans >= self.max_replans:
+            return False
+        self.replans += 1
+        self.events["replan"] += 1
+        for p in list(ex.running.values()):
+            for m in p.team:
+                if self.env.held(ex.idx[m]) is not None:
+                    self.env.step(action="DropHandObject", forceAction=True, agentId=ex.idx[m])
+            ex.abort(p, t, "full re-plan")
+        diff = state_diff(self.env, self.snapshot, names)
+        alive = [r for r in self.robots if ex.alive[r.name]]
+        graph, sched = self.replan_fn(alive, reason, diff, tag=f"r{self.replans}")
+        ex.graph, ex.sched = graph, sched
+        ex.done, ex.failed = set(), set()
+        ex.prepos = {}
+        ex.log.add(t, "replan", reason=reason, diff=diff, n=len(graph.subtasks))
+        ex.dispatch(t)
+        return True
+
+    def on_action_failure(self, ex, p, r, a, err, t):
+        if not self._replan(ex, t, f"{a} failed: {err}", [a.obj, a.target]):
+            p.pc += 1
+            if p.pc >= len(p.actions):
+                ex.finish(p)
+
+    def on_dropout(self, ex, r, t):
+        if not self._replan(ex, t, f"{r} is no longer available", []):
+            # open-loop fallback: dead robot's actions fail (executor handles alive=False)
+            pass
+
+    def on_subtask_done(self, ex, p, t):
+        pass
+
+    def on_stall(self, ex, t):
+        pass
