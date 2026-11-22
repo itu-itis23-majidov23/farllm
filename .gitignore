@@ -3,3 +3,12 @@ third_party/
 .venv/
 __pycache__/
 *.pyc
+report/*.aux
+report/*.log
+report/*.out
+slides/*.aux
+slides/*.log
+slides/*.nav
+slides/*.out
+slides/*.snm
+slides/*.toc

@@ -39,6 +39,8 @@ class LLM:
         self.cost = Cost()
 
     def chat(self, messages, schema=None, max_tokens=1500, tag="", json_mode=False):
+        if "/" in self.model:          # hosted OpenAI-compatible endpoint, e.g. "qwen/qwen-2.5-7b-instruct"
+            return self._chat_api(messages, schema, max_tokens, tag, json_mode)
         opts = {"temperature": self.temperature, "seed": self.seed, "num_ctx": self.num_ctx, "num_predict": max_tokens,
                 "num_thread": 4}
         body = {"model": self.model, "messages": messages, "stream": False, "options": opts}
@@ -65,6 +67,49 @@ class LLM:
                  completion_tokens=d.get("eval_count", 0) or 0, seconds=dt,
                  log=[{"tag": tag, "prompt_tokens": d.get("prompt_eval_count", 0), "completion_tokens": d.get("eval_count", 0),
                        "seconds": round(dt, 2)}])
+        self.cost.add(c)
+        return text
+
+    def _chat_api(self, messages, schema, max_tokens, tag, json_mode):
+        """Same open-weight model served by an OpenAI-compatible API (OpenRouter by default), used when
+        the laptop cannot run local inference. JSON-schema constrained decoding is requested via
+        response_format and only providers that support it are allowed (require_parameters)."""
+        base = os.environ.get("FARLLM_API_BASE", "https://openrouter.ai/api/v1")
+        key = os.environ.get("FARLLM_API_KEY")
+        if not key:
+            kf = os.path.expanduser("~/.config/farllm/api_key")
+            key = open(kf).read().strip() if os.path.exists(kf) else ""
+        body = {"model": self.model, "messages": messages, "temperature": self.temperature, "seed": self.seed,
+                "max_tokens": max_tokens}
+        if schema is not None:
+            body["response_format"] = {"type": "json_schema",
+                                       "json_schema": {"name": "task_graph", "strict": True, "schema": schema}}
+            body["provider"] = {"require_parameters": True}
+        elif json_mode:
+            body["response_format"] = {"type": "json_object"}
+        t0 = time.time()
+        for attempt in range(5):
+            try:
+                r = requests.post(f"{base}/chat/completions", json=body, timeout=300,
+                                  headers={"Authorization": f"Bearer {key}"})
+                if r.status_code == 429 or r.status_code >= 500:
+                    raise RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
+                r.raise_for_status()
+                d = r.json()
+                if "choices" not in d:
+                    raise RuntimeError(str(d)[:300])
+                break
+            except Exception:
+                if attempt == 4:
+                    raise
+                time.sleep(5 * (attempt + 1))
+        dt = time.time() - t0
+        text = d["choices"][0]["message"].get("content") or ""
+        u = d.get("usage") or {}
+        c = Cost(calls=1, prompt_tokens=u.get("prompt_tokens", 0) or 0, completion_tokens=u.get("completion_tokens", 0) or 0,
+                 seconds=dt, log=[{"tag": tag, "prompt_tokens": u.get("prompt_tokens", 0),
+                                   "completion_tokens": u.get("completion_tokens", 0), "seconds": round(dt, 2),
+                                   "provider": d.get("provider")}])
         self.cost.add(c)
         return text
 

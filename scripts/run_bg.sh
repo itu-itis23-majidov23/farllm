@@ -9,8 +9,9 @@ PY=.venv/bin/python
 E_CORES=16-23
 LLM_CORES=24-27
 mkdir -p results
+MODEL=${FARLLM_MODEL:-qwen2.5:7b-instruct}   # e.g. FARLLM_MODEL=qwen/qwen-2.5-7b-instruct for the hosted API
 
-if ! curl -s -m 3 localhost:11434/api/tags >/dev/null; then
+if [[ "$MODEL" != */* ]] && ! curl -s -m 3 localhost:11434/api/tags >/dev/null; then
   OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=24h OLLAMA_LOAD_TIMEOUT=15m \
     setsid nohup taskset -c $LLM_CORES nice -n 10 ~/.local/ollama/bin/ollama serve >> results/ollama.log 2>&1 < /dev/null &
   sleep 6
@@ -20,7 +21,7 @@ if ! pgrep -f thermal_guard.py >/dev/null; then
 fi
 
 PHASES=${@:-main e3 sweep}
-run() { taskset -c $E_CORES nice -n 15 $PY -u -m farllm.eval.run "$@" >> results/progress.log 2>&1; }
+run() { taskset -c $E_CORES nice -n 15 $PY -u -m farllm.eval.run --model "$MODEL" "$@" >> results/progress.log 2>&1; }
 
 (
 for ph in $PHASES; do
