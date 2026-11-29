@@ -1,6 +1,6 @@
 """Aggregate results/*.jsonl into the report's LaTeX tables, figures and statistics.
 
-python -m farllm.eval.analyze      -> report/tables/{e1,e2,e3}.tex, report/figs/*.pdf, results/stats.txt
+python -m farllm.eval.analyze      -> report/tables/{e1,e2,e3}{,_tab}.tex, report/figs/*.pdf, results/stats.txt
 """
 from __future__ import annotations
 
@@ -58,32 +58,32 @@ def fmt(x, nd=2):
     return "--" if x is None else f"{x:.{nd}f}"
 
 
+def tabular(cols, header, rows):
+    """Bare tabular (shared by the report float and the slides)."""
+    return ("\\begin{tabular}{@{}" + cols + "@{}}\n\\toprule\n" + header + "\n\\midrule\n"
+            + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}\n")
+
+
+def wrap(env, name, caption, extra=""):
+    """IEEE float around tables/{name}_tab.tex (paths are relative to report/)."""
+    return (f"\\begin{{{env}}}[t]\n\\centering\n\\caption{{{caption}}}\n\\label{{tab:{name}}}\n"
+            f"\\footnotesize\n{extra}\n\\input{{tables/{name}_tab.tex}}\n\\end{{{env}}}\n")
+
+
 def table_e1(recs):
     rows = []
     for m in ORDER:
         n = mean(recs, m, "nominal", "SR")[1]
         if not n:
             continue
-        cells = [fmt(mean(recs, m, "nominal", k)[0]) for k in ("SR", "TCR", "GCR", "RU", "Exe")]
+        cells = [fmt(mean(recs, m, "nominal", k)[0]) for k in ("SR", "SR_orig", "TCR", "GCR", "RU", "Exe")]
         ms = mean(recs, m, "nominal", "makespan", filt=lambda d: d["TCR"] == 1)[0]
         calls = mean(recs, m, "nominal", "llm_calls")[0]
         rows.append(f"{NAMES[m]} & " + " & ".join(cells) + f" & {fmt(ms, 1)} & {fmt(calls, 1)} \\\\")
-    body = "\n".join(rows)
-    return (r"""\begin{table}[t]
-\centering
-\caption{Nominal execution (E1), mean over tasks and seeds. Makespan (steps) is averaged over completed episodes.}
-\label{tab:e1}
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lccccccc@{}}
-\toprule
-Method & SR & TCR & GCR & RU & Exe & Mksp. & Calls\\
-\midrule
-""" + body + r"""
-\bottomrule
-\end{tabular}
-\end{table}
-""")
+    tab = tabular("lcccccccc", r"Method & SR & SR$_o$ & TCR & GCR & RU & Exe & Mksp. & Calls\\", rows)
+    return tab, wrap("table", "e1", "Nominal execution (E1), mean over tasks and seeds. SR$_o$ uses SMART-LLM's original RU rule, which "
+                     "fails plans that are more parallel than the ground truth. Makespan (steps) is averaged over "
+                     "completed episodes.", r"\setlength{\tabcolsep}{3pt}")
 
 
 def table_e2(recs):
@@ -99,21 +99,9 @@ def table_e2(recs):
         calls = np.mean([d["llm_calls_online"] for d in recs if d["method"] == m and d["config"] in CONFIGS
                          and d.get("llm_calls_online") is not None] or [np.nan])
         rows.append(f"{NAMES[m]} & " + " & ".join(cells) + f" & {fmt(None if np.isnan(calls) else float(calls), 2)} \\\\")
-    body = "\n".join(rows)
-    return (r"""\begin{table*}[t]
-\centering
-\caption{Robustness (E2): TCR / SR under each perturbation (tasks with $\ge$2 robots), and online LLM calls per perturbed episode.}
-\label{tab:e2}
-\footnotesize
-\begin{tabular}{@{}lccccc@{}}
-\toprule
-Method & P1 ($p$=0.1) & P2 (dropout) & P3 (relocation) & Comb & Online calls\\
-\midrule
-""" + body + r"""
-\bottomrule
-\end{tabular}
-\end{table*}
-""")
+    tab = tabular("lccccc", r"Method & P1 ($p$=0.1) & P2 (dropout) & P3 (relocation) & Comb & Online calls\\", rows)
+    return tab, wrap("table*", "e2", r"Robustness (E2): TCR / SR under each perturbation (tasks with $\ge$2 robots), "
+                     "and online LLM calls per perturbed episode.")
 
 
 def table_e3(recs):
@@ -127,22 +115,9 @@ def table_e3(recs):
         cells = [fmt(vr), fmt(rounds), fmt(calls, 1)] + [fmt(mean(recs, m, "nominal", k)[0]) for k in ("Exe", "TCR", "SR")]
         label = NAMES.get(m, m) if m != "a1" else "schema + repair (\\ours{})"
         rows.append(f"{label} & " + " & ".join(cells) + r" \\")
-    body = "\n".join(rows)
-    return (r"""\begin{table}[t]
-\centering
-\caption{Constrained decoding and repair (E3), nominal, CP-SAT allocation, no monitor.}
-\label{tab:e3}
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lcccccc@{}}
-\toprule
-Decoding & Valid & Rounds & Calls & Exe & TCR & SR\\
-\midrule
-""" + body + r"""
-\bottomrule
-\end{tabular}
-\end{table}
-""")
+    tab = tabular("lcccccc", r"Decoding & Valid & Rounds & Calls & Exe & TCR & SR\\", rows)
+    return tab, wrap("table", "e3", "Constrained decoding and repair (E3), nominal, CP-SAT allocation, no monitor.",
+                     r"\setlength{\tabcolsep}{3pt}")
 
 
 def holm(pvals):
@@ -206,9 +181,10 @@ def figure_sweep(recs):
 def main():
     recs = load()
     TAB.mkdir(parents=True, exist_ok=True)
-    (TAB / "e1.tex").write_text(table_e1(recs))
-    (TAB / "e2.tex").write_text(table_e2(recs))
-    (TAB / "e3.tex").write_text(table_e3(recs))
+    for name, fn in (("e1", table_e1), ("e2", table_e2), ("e3", table_e3)):
+        tab, flt = fn(recs)
+        (TAB / f"{name}_tab.tex").write_text(tab)
+        (TAB / f"{name}.tex").write_text(flt)
     figure_sweep(recs)
     s = stats(recs)
     (RES / "stats.txt").write_text(s + "\n")
