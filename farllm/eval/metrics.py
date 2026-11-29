@@ -36,11 +36,22 @@ def smart_metrics(gt, objects, exe_success, exe_total, transitions, trans_gt, ma
     gcr = 1.0 if not conds else sum(ok for _, ok in conds) / len(conds)
     tc = int(gcr == 1.0)
     mx, gtn, n = max_trans + 1, trans_gt + 1, transitions + 1
+    # SMART-LLM's end_thread.py, verbatim: a plan with FEWER sequential transitions than the ground-truth
+    # minimum (i.e. more parallel) gets RU=0 when trans==max_trans and RU>1 otherwise; both give SR=0.
     if mx == gtn:
-        ru = 1.0 if n == gtn else 0.0
+        ru_orig = 1.0 if n == gtn else 0.0
     else:
-        ru = (mx - n) / (mx - gtn)
-    ru = max(0.0, min(1.0, ru))
+        ru_orig = (mx - n) / (mx - gtn)
+    sr_orig = int(tc == 1 and ru_orig == 1.0)
+    # Ours (used in all tables): monotone in the number of transitions, so being more parallel than the
+    # ground truth is not penalised; identical to the original whenever n >= gtn.
+    if n <= gtn:
+        ru = 1.0
+    elif mx == gtn:
+        ru = 0.0
+    else:
+        ru = max(0.0, (mx - n) / (mx - gtn))
     sr = int(tc == 1 and ru == 1.0)
     exe = exe_success / exe_total if exe_total else 0.0
-    return {"SR": sr, "TCR": tc, "GCR": gcr, "RU": ru, "Exe": exe, "conditions": conds}
+    return {"SR": sr, "TCR": tc, "GCR": gcr, "RU": ru, "Exe": exe, "RU_orig": ru_orig, "SR_orig": sr_orig,
+            "conditions": conds}

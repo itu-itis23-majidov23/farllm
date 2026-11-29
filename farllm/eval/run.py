@@ -150,7 +150,7 @@ class Runner:
         rec = {
             "exp": self.exp, "method": method, "config": config, "task": task.tid, "seed": seed,
             "model": self.model, "n_robots": task.n_robots, "instruction": task.instruction,
-            **{k: m[k] for k in ("SR", "TCR", "GCR", "RU", "Exe")}, "conditions": m["conditions"],
+            **{k: m[k] for k in ("SR", "TCR", "GCR", "RU", "Exe", "RU_orig", "SR_orig")}, "conditions": m["conditions"],
             "makespan": ex.makespan, "transitions": ex.transitions(), "planned_makespan": sched.makespan,
             "n_subtasks": len(graph.subtasks), "solve_time": round(solve_time, 3),
             "plan_valid": plan.get("valid"), "plan_rounds": plan.get("rounds"), "trace_error": trace_err,
