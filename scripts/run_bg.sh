@@ -17,7 +17,7 @@ if [[ "$MODEL" != */* ]] && ! curl -s -m 3 localhost:11434/api/tags >/dev/null; 
   sleep 6
 fi
 if ! pgrep -f thermal_guard.py >/dev/null; then
-  setsid nohup $PY scripts/thermal_guard.py --high 98 --low 90 >> results/thermal.log 2>&1 < /dev/null &
+  setsid nohup $PY scripts/thermal_guard.py --high 93 --low 86 --gpu-high 80 --interval 2 >> results/thermal.log 2>&1 < /dev/null &
 fi
 
 PHASES=${@:-main e3 sweep}
