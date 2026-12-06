@@ -39,7 +39,7 @@ class LLM:
         self.cost = Cost()
 
     def chat(self, messages, schema=None, max_tokens=1500, tag="", json_mode=False):
-        if "/" in self.model:          # hosted OpenAI-compatible endpoint, e.g. "qwen/qwen-2.5-7b-instruct"
+        if "/" in self.model:          # hosted OpenAI-compatible endpoint, e.g. "meta-llama/llama-3.1-8b-instruct"
             return self._chat_api(messages, schema, max_tokens, tag, json_mode)
         opts = {"temperature": self.temperature, "seed": self.seed, "num_ctx": self.num_ctx, "num_predict": max_tokens,
                 "num_thread": 4}
@@ -80,7 +80,7 @@ class LLM:
             kf = os.path.expanduser("~/.config/farllm/api_key")
             key = open(kf).read().strip() if os.path.exists(kf) else ""
         body = {"model": self.model, "messages": messages, "temperature": self.temperature, "seed": self.seed,
-                "max_tokens": max_tokens}
+                "max_tokens": max_tokens, "usage": {"include": True}}
         if schema is not None:
             body["response_format"] = {"type": "json_schema",
                                        "json_schema": {"name": "task_graph", "strict": True, "schema": schema}}
@@ -109,7 +109,7 @@ class LLM:
         c = Cost(calls=1, prompt_tokens=u.get("prompt_tokens", 0) or 0, completion_tokens=u.get("completion_tokens", 0) or 0,
                  seconds=dt, log=[{"tag": tag, "prompt_tokens": u.get("prompt_tokens", 0),
                                    "completion_tokens": u.get("completion_tokens", 0), "seconds": round(dt, 2),
-                                   "provider": d.get("provider")}])
+                                   "provider": d.get("provider"), "usd": u.get("cost")}])
         self.cost.add(c)
         return text
 
