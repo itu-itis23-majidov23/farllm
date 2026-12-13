@@ -84,7 +84,7 @@ GPT-4: \textbf{SR 0.71} on Complex tasks.
 \begin{description}
   \item[C1] event-triggered \textbf{closed loop}: local CP-SAT re-solve on failures; the LLM is called only when the task structure must change
   \item[C2] seeded \textbf{failure-injection protocol} for the SMART-LLM benchmark (action failure, dropout, relocation)
-  \item[C3] \textbf{schema-constrained decoding + validator repair} with a 7B open model on one laptop GPU
+  \item[C3] \textbf{schema-constrained decoding + validator repair} with an 8B open model
 \end{description}
 \vspace{2mm}
 \textbf{RQ1} robustness under failures \quad \textbf{RQ2} nominal quality and makespan \quad \textbf{RQ3} effect of constrained decoding
@@ -125,12 +125,12 @@ GPT-4: \textbf{SR 0.71} on Complex tasks.
 \begin{itemize}
   \item LLM writes JSON: \texttt{goals}, then \texttt{subtasks} with actions, \texttt{after} edges, effects
   \item a \textbf{JSON schema per scene} enumerates the 13 skills, the object types in the scene and 9 effect predicates
-  \item compiled to a decoding \textbf{grammar} (Ollama / llama.cpp) $\Rightarrow$ always parseable, never an unknown skill or object
+  \item decoded as a \textbf{grammar} (JSON-schema structured outputs) $\Rightarrow$ always parseable, never an unknown skill or object
   \item few-shot: SMART-LLM's own 5 examples, auto-converted
 \end{itemize}
 \end{column}
 \begin{column}{0.48\textwidth}
-\vspace{-3mm}\footnotesize Qwen2.5-7B output (abridged), FloorPlan15:
+\vspace{-3mm}\footnotesize Llama-3.1-8B output (abridged), FloorPlan15:
 \begin{lstlisting}
 {"goals": ["put apple in fridge", "switch off light"],
  "subtasks": [
@@ -206,7 +206,7 @@ Violations go back to the LLM as a list of messages; up to \textbf{3 repair roun
   \item faithful port of \texttt{run\_llm.py} prompts (3 stages)
   \item generated Python is \textbf{traced}: run with stub skills and a fake \texttt{threading} module
   \item threads $\to$ subtasks with the LLM's robots; \texttt{start/join} $\to$ barriers
-  \item \textbf{SMART-LLM-L}: lenient variant, assigns robot-less calls to robot 1 (7B often omits robot args)
+  \item \textbf{SMART-LLM-L}: lenient variant, assigns robot-less calls to robot 1 (small models often omit robot args)
 \end{itemize}
 \end{column}
 \end{columns}
@@ -272,7 +272,7 @@ Same LLM, robots, executor and failures for all.
 \end{column}
 \begin{column}{0.43\textwidth}
 \begin{itemize}
-  \item \textbf{Model}: Qwen2.5-7B-Instruct, 4-bit, temp.\ 0.6, per-run seed
+  \item \textbf{Model}: Llama-3.1-8B-Instruct (hosted API, strict JSON schema), temp.\ 0.6, per-run seed
   \item \textbf{Sim}: AI2-THOR 5.0, headless
   \item \textbf{Runs}: 36 tasks $\times$ \res{3} seeds
   \item \textbf{Metrics}: SR, TCR, GCR, RU, Exe + makespan, recovery rate, LLM calls/tokens
@@ -291,7 +291,7 @@ Same LLM, robots, executor and failures for all.
 
 \raggedright
 \begin{itemize}
-  \item \res{[7B SMART-LLM vs.\ paper's GPT-4; faithful vs.\ lenient port]}
+  \item \res{[8B SMART-LLM vs.\ paper's GPT-4; faithful vs.\ lenient port]}
   \item \res{[A1 vs.\ SMART-LLM-L: allocation by CP-SAT vs.\ by the LLM]}
   \item \res{[makespan: CP-SAT vs.\ greedy]}
 \end{itemize}
@@ -366,7 +366,7 @@ Nominal, CP-SAT allocation, no monitor.
 \begin{itemize}
   \item \textbf{Executor abstraction}: teleport navigation and \texttt{forceAction}, as in SMART-LLM --- no perception or motion errors; stricter checks than the released code, so absolute numbers differ from the paper
   \item \textbf{RU metric}: SMART-LLM's rule fails plans that are \emph{more} parallel than the ground truth; we use a monotone version and also report the original (SR$_o$)
-  \item \textbf{Small model}: 7B SMART-LLM often breaks its code format (missing robot args); the lenient port shows how much is format alone
+  \item \textbf{Small model}: 8B SMART-LLM often breaks its code format (missing robot args); the lenient port shows how much is format alone
   \item \textbf{Scope}: LaMMA-P baseline, MAT-THOR and a large API model dropped after a member left; \res{3} seeds
 \end{itemize}
 \end{frame}
@@ -377,7 +377,7 @@ Nominal, CP-SAT allocation, no monitor.
   \item LLM $\to$ typed, grounded task graph; \textbf{solver} $\to$ feasible, makespan-aware allocation
   \item a monitor that repairs \textbf{locally} and calls the LLM only for \textbf{structural} changes
   \item a seeded failure-injection protocol that makes robustness measurable on SMART-LLM's benchmark
-  \item everything runs with a 7B open model on one laptop GPU
+  \item works with an 8B open model --- no GPT-4 needed
 \end{itemize}
 \vspace{3mm}
 \res{[one sentence with the measured gains]}
