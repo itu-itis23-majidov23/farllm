@@ -237,8 +237,9 @@ class Executor:
             if a.skill != "GoToObject":
                 self.total_exec += 1
             return 0, False, f"{r} is unavailable", True
+        related = [x for b in p.actions for x in (b.obj, b.target) if x]
         if a.skill == "GoToObject":
-            oid = env.resolve(a.obj, i)
+            oid = env.resolve(a.obj, i, contents=related)
             if oid is None:
                 return 1, False, f"object {a.obj} not found", False
             cost = 0
@@ -291,7 +292,7 @@ class Executor:
                 return 1, False, f"not holding {a.obj}", True
             return self._interact(0, dict(action="ThrowObject", moveMagnitude=50, forceAction=True, agentId=i))
 
-        oid = env.resolve(a.obj, i, purpose=purpose)
+        oid = env.resolve(a.obj, i, purpose=purpose, contents=related if a.skill in ("OpenObject", "CloseObject") else ())
         if oid is None:
             self.total_exec += 1
             return 1, False, f"object {a.obj} not found", True

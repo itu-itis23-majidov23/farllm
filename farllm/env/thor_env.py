@@ -193,13 +193,23 @@ class ThorEnv:
             out = [o for o in out if o.get("sliceable") and not o.get("isSliced")] or out
         return out
 
-    def resolve(self, name: str, agent: int | None = None, purpose="any"):
+    def resolve(self, name: str, agent: int | None = None, purpose="any", contents=()):
+        """Instance for an object name: nearest to the agent; with `contents` (other object names of the
+        same subtask), a receptacle instance that contains one of them comes first, e.g. OpenObject(Cabinet)
+        in a subtask that picks up the Apple opens the cabinet the apple is in, not the nearest one."""
         cands = self.candidates(name, purpose)
         if not cands:
             return None
+        inside = set()
+        for c in contents:
+            if c and norm(c) != norm(name):
+                inside |= {o["objectId"] for o in self.candidates(c)}
         if agent is not None:
             ax, az = self.agent_xz(agent)
-            cands = sorted(cands, key=lambda o: (o["position"]["x"] - ax) ** 2 + (o["position"]["z"] - az) ** 2)
+            dist = lambda o: (o["position"]["x"] - ax) ** 2 + (o["position"]["z"] - az) ** 2
+        else:
+            dist = lambda o: 0.0
+        cands = sorted(cands, key=lambda o: (not (inside & set(o.get("receptacleObjectIds") or [])), dist(o)))
         return cands[0]["objectId"]
 
     def agent_xz(self, i):

@@ -1,7 +1,7 @@
 """Thermal guard: pause the experiment (SIGSTOP) when the CPU package gets too hot, resume (SIGCONT)
 when it has cooled down. Protects a laptop with a failing fan from thermal shutdowns.
 
-python scripts/thermal_guard.py [--high 98] [--low 90] [--interval 3]
+python scripts/thermal_guard.py [--high 93] [--low 86] [--gpu-high 80] [--interval 2]
 """
 import argparse
 import glob
@@ -10,7 +10,9 @@ import signal
 import subprocess
 import time
 
-PATTERNS = ["farllm.eval.run", "thor-CloudRendering", "ollama runner", "llama-server"]
+# The LLM server is NOT paused: a server frozen mid-request keeps the GPU in P0 (~14 W, full memory clock)
+# with 0% use. With only its client paused it finishes the current request and drops to idle power.
+PATTERNS = ["farllm.eval.run", "thor-CloudRendering"]
 
 
 def cpu_temp():
@@ -42,6 +44,16 @@ def pids():
     return sorted(set(out))
 
 
+def any_stopped():
+    for p in pids():
+        try:
+            if open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[0] == "T":
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def send(sig):
     for p in pids():
         try:
@@ -57,7 +69,7 @@ def main():
     ap.add_argument("--gpu-high", type=int, default=85)
     ap.add_argument("--interval", type=float, default=3)
     a = ap.parse_args()
-    paused, paused_total, t_pause = False, 0.0, 0.0
+    paused, paused_total, t_pause = any_stopped(), 0.0, time.time()   # resume work a previous guard paused
     last_log = 0
     while True:
         c, g = cpu_temp(), gpu_temp()
