@@ -174,6 +174,7 @@ class Runner:
             rec = {"error": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc()[-2000:]}
             if self.verbose:
                 print(rec["traceback"])
+            self.env.kill()     # the simulator may be hung or its pipe closed: restart it for the next episode
         rec.update({"exp": self.exp, "method": method, "config": config, "task": task.tid, "seed": seed,
                     "model": self.model})
         self.done[key] = rec
