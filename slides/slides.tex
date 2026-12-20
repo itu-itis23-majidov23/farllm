@@ -274,7 +274,7 @@ Same LLM, robots, executor and failures for all.
 \begin{itemize}
   \item \textbf{Model}: Llama-3.1-8B-Instruct (hosted API, strict JSON schema), temp.\ 0.6, per-run seed
   \item \textbf{Sim}: AI2-THOR 5.0, headless
-  \item \textbf{Runs}: 36 tasks $\times$ \res{3} seeds
+  \item \textbf{Runs}: 36 tasks $\times$ 3 seeds, 3{,}576 episodes (US\$2.60 of API calls)
   \item \textbf{Metrics}: SR, TCR, GCR, RU, Exe + makespan, recovery rate, LLM calls/tokens
   \item paired Wilcoxon + Holm
 \end{itemize}
@@ -286,14 +286,14 @@ Same LLM, robots, executor and failures for all.
 \begin{frame}{E1 --- nominal execution (RQ2)}
 \centering
 \small
-\tabfile{e1}
-\vspace{3mm}
+{\footnotesize\tabfile{e1}}
+\vspace{2mm}
 
 \raggedright
-\begin{itemize}
-  \item \res{[8B SMART-LLM vs.\ paper's GPT-4; faithful vs.\ lenient port]}
-  \item \res{[A1 vs.\ SMART-LLM-L: allocation by CP-SAT vs.\ by the LLM]}
-  \item \res{[makespan: CP-SAT vs.\ greedy]}
+\begin{itemize}\small
+  \item 8B SMART-LLM: TCR 0.22 (paper, GPT-4: SR 0.71 on Complex); 14\% of programs untraceable; the lenient port adds only +0.04
+  \item LLM decomposes, \textbf{CP-SAT allocates} (A1): TCR \textbf{0.26 $\to$ 0.74}, Exe 0.36 $\to$ 0.86 ($p=2\cdot10^{-6}$); SMART-LLM-L collapses with 4 robots (0.06), A1 stays at 0.67
+  \item CP-SAT vs.\ greedy, same graphs: planned makespan $-5\%$ ($p=0.001$); small graphs (1.85 subtasks) leave little to gain
 \end{itemize}
 \end{frame}
 
@@ -301,15 +301,16 @@ Same LLM, robots, executor and failures for all.
 \begin{frame}{E2 --- robustness under failures (RQ1)}
 \centering
 \small
-\tabfile{e2}
-\vspace{3mm}
+{\scriptsize\setlength{\tabcolsep}{4pt}\tabfile{e2}}
+\vspace{2mm}
 
 \raggedright
-TCR / SR per perturbation; online LLM calls per perturbed episode.
-\begin{itemize}
-  \item \res{[\ours{} vs.\ A1: effect of the monitor]}
-  \item \res{[\ours{} vs.\ A2: effect of the solver]}
-  \item \res{[\ours{} vs.\ B1: robustness per LLM call]}
+{\footnotesize TCR / SR on multi-robot tasks; online LLM calls per episode under P2 / P3.}
+\begin{itemize}\small
+  \item \textbf{Monitor} (\ours{} vs.\ A1): dropout 0.12 $\to$ 0.39, relocation 0.04 $\to$ 0.47, Comb 0 $\to$ 0.38
+  \item \textbf{Solver} (\ours{} vs.\ A2): same TCR; slightly shorter makespans $\Rightarrow$ robustness comes from the monitor
+  \item \textbf{vs.\ full re-plan} (B1): 0.05 / 0.00 TCR; dropouts handled with 0.4 calls (B1: 1.6)
+  \item P2: in 48/93 episodes no remaining robot has a needed skill; \ours{} completes 80\% of the rest
 \end{itemize}
 \end{frame}
 
@@ -323,8 +324,10 @@ TCR / SR per perturbation; online LLM calls per perturbed episode.
 \begin{column}{0.48\textwidth}
 \begin{itemize}
   \item TCR vs.\ failure probability $p$ on multi-robot tasks
-  \item \res{[slope of open-loop methods vs.\ \ours{}]}
-  \item \res{[LLM calls / tokens / seconds per episode: \ours{} vs.\ B1]}
+  \item \ours{}: flat at 0.70 up to $p=0.2$ (retry + re-assign, \textbf{no LLM call})
+  \item open loop (A1): 0.71 $\to$ 0.45; SMART-LLM-L: 0.24 $\to$ 0.13
+  \item relocation needs the LLM: 4.0 calls, 12\,s per P3 episode (B1: 1.8 calls, but 0 recoveries)
+  \item plan cost: \ours{} 1.7 calls, 8k tokens; SMART-LLM 3 calls, 20k tokens
 \end{itemize}
 \end{column}
 \end{columns}
@@ -334,31 +337,32 @@ TCR / SR per perturbation; online LLM calls per perturbed episode.
 \begin{frame}{E3 --- constrained decoding and repair (RQ3)}
 \centering
 \small
-\tabfile{e3}
+{\footnotesize\tabfile{e3}}
 \vspace{3mm}
 
 \raggedright
-Nominal, CP-SAT allocation, no monitor.
-\begin{itemize}
-  \item \res{[valid-graph rate without schema vs.\ with schema]}
-  \item \res{[how often repair is needed, how many rounds]}
+108 plans per variant; nominal, CP-SAT allocation, no monitor.
+\begin{itemize}\small
+  \item schema: unparsable outputs 7\% $\to$ 0, but valid graphs only 0.62 $\to$ 0.68 --- the remaining errors are \textbf{semantic} (open a non-openable object, pick from a closed cabinet, missing skill)
+  \item validator-guided repair: 0.85 rounds on average $\Rightarrow$ valid 0.88, Exe 0.86 ($p\le0.001$), at $2\times$ the tokens
+  \item TCR gain small (0.70 $\to$ 0.74, n.s.): many violations cost executability, not the goal
 \end{itemize}
 \end{frame}
 
 % ---------------------------------------------------------------------------
 \begin{frame}{Example: object relocation (P3)}
 \small
-\textit{``Put apple in fridge and switch off the light''}, 2 robots. After planning, the apple is moved into a closed cabinet.
+\textit{``Put apple in fridge and switch off the light''}, FloorPlan15, 3 robots (logged run). After planning, the apple is moved into a closed cabinet.
 \vspace{2mm}
 \begin{enumerate}
-  \item robot 1: \texttt{PickupObject(Apple)} fails --- \textit{``Apple is inside closed Cabinet''}
+  \item step 4, robot 1: \texttt{PickupObject(Apple)} fails --- \textit{``Apple is inside closed Cabinet''}
   \item monitor sends the state diff to the LLM: \textit{``Apple moved from CounterTop to Cabinet (Cabinet is closed)''}
-  \item LLM rewrites \textbf{only} that subtask: \texttt{GoTo(Cabinet), Open(Cabinet), Pickup(Apple), \dots, Put(Apple, Fridge)}
+  \item LLM rewrites \textbf{only} that subtask: open the cabinet first (1 call, 2.9\,s)
   \item validator: replacement still achieves \texttt{inside(Apple, Fridge)}
-  \item CP-SAT re-assigns it; robot 2 keeps switching off the light
+  \item CP-SAT re-assigns it to robot 3; robot 2 switches off the light undisturbed (step 8); done at step 34
 \end{enumerate}
 \vspace{2mm}
-1 extra LLM call (B1: 3 calls for a full re-plan). \res{[fill from logged run]}
+A1, SMART-LLM-L and B1 fail this task in all 3 seeds; \ours{} succeeds in all 3 with one revision each.
 \end{frame}
 
 % ---------------------------------------------------------------------------
@@ -366,8 +370,10 @@ Nominal, CP-SAT allocation, no monitor.
 \begin{itemize}
   \item \textbf{Executor abstraction}: teleport navigation and \texttt{forceAction}, as in SMART-LLM --- no perception or motion errors; stricter checks than the released code, so absolute numbers differ from the paper
   \item \textbf{RU metric}: SMART-LLM's rule fails plans that are \emph{more} parallel than the ground truth; we use a monotone version and also report the original (SR$_o$)
-  \item \textbf{Small model}: 8B SMART-LLM often breaks its code format (missing robot args); the lenient port shows how much is format alone
-  \item \textbf{Scope}: LaMMA-P baseline, MAT-THOR and a large API model dropped after a member left; \res{3} seeds
+  \item \textbf{Small model}: 8B SMART-LLM often writes untraceable code; 8B revisions rarely fix simulator-specific plan defects and cost several calls under P3
+  \item \textbf{Dropout}: half of P2 episodes are infeasible (unique skill lost) --- would need robot replacement
+  \item \textbf{Small instances}: CP-SAT's makespan gain over greedy is only $\sim$5\% on this benchmark
+  \item \textbf{Scope}: LaMMA-P baseline, MAT-THOR and a large API model dropped after a member left; 3 seeds
 \end{itemize}
 \end{frame}
 
@@ -380,11 +386,11 @@ Nominal, CP-SAT allocation, no monitor.
   \item works with an 8B open model --- no GPT-4 needed
 \end{itemize}
 \vspace{3mm}
-\res{[one sentence with the measured gains]}
+\textbf{Same 8B model: TCR 0.26 $\to$ 0.72; no loss under action failures; 0.39 / 0.47 TCR after dropout / relocation, where open loop and full re-planning almost never recover.}
 \vspace{4mm}
 
 \small
-\textbf{Contributions.} \textbf{AM}: AI2-THOR environment, executor, monitor, failure injection; model serving, schema, constrained decoding; E2. \textbf{GD}: CP-SAT model and re-allocation; validator, repair, revision prompts; SMART-LLM port, baselines; metrics and statistics; E1. E3 shared.
+\textbf{Contributions.} \textbf{AM}: AI2-THOR environment, executor, monitor, failure injection; LLM serving, schema, constrained decoding; E2. \textbf{GD}: CP-SAT model and re-allocation; validator, repair, revision prompts; SMART-LLM port, baselines; metrics and statistics; E1. E3 shared.
 \end{frame}
 
 \begin{frame}[standout]
