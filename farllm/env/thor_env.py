@@ -55,7 +55,7 @@ class ThorEnv:
             if self.platform == "CloudRendering":
                 from ai2thor.platform import CloudRendering
                 kw["platform"] = CloudRendering
-            self.c = Controller(**kw)
+            self.c = Controller(server_timeout=45.0, **kw)
         else:
             self.c.reset(**kw)
         self.scene, self.n = scene, n_agents
@@ -86,6 +86,23 @@ class ThorEnv:
         if self.c is not None:
             self.c.stop()
             self.c = None
+
+    def kill(self):
+        """Force-kill a hung or crashed simulator; the next reset() boots a fresh one."""
+        c, self.c = self.c, None
+        if c is None:
+            return
+        try:
+            proc = c.server.unity_proc
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+        except Exception:
+            pass
+        try:
+            c.stop()
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------ state
     def objects(self):

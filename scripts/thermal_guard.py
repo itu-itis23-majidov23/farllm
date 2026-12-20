@@ -12,7 +12,9 @@ import time
 
 # The LLM server is NOT paused: a server frozen mid-request keeps the GPU in P0 (~14 W, full memory clock)
 # with 0% use. With only its client paused it finishes the current request and drops to idle power.
-PATTERNS = ["farllm.eval.run", "thor-CloudRendering"]
+# Only the experiment runner is paused. The simulator then idles waiting for its next command; pausing it
+# mid-action instead makes the runner's 45 s server timeout fire after a long pause.
+PATTERNS = ["farllm.eval.run"]
 
 
 def cpu_temp():

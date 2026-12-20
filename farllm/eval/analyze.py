@@ -5,6 +5,7 @@ python -m farllm.eval.analyze      -> report/tables/{e1,e2,e3}{,_tab}.tex, repor
 from __future__ import annotations
 
 import json
+import os
 from collections import defaultdict
 from pathlib import Path
 
@@ -15,9 +16,11 @@ from ..benchmark import ROOT
 RES = ROOT / "results"
 TAB = ROOT / "report" / "tables"
 FIG = ROOT / "report" / "figs"
+# Plan cache of the reported backbone only (an early local-Qwen attempt left plans under another tag).
+PLAN_DIR = RES / "plans" / os.environ.get("FARLLM_MODEL", "meta-llama/llama-3.1-8b-instruct").replace("/", "_").replace(":", "_")
 NAMES = {"smartllm": "SMART-LLM", "smartllm_l": "SMART-LLM-L", "b1": "B1 (full re-plan)", "a1": "A1 (open loop)",
-         "a1_greedy": "A1-greedy", "a2": "A2 (greedy)", "far": r"\ours{}", "a1_free": "no schema, no repair",
-         "a1_norepair": "schema, no repair"}
+         "a1_greedy": "A1-greedy", "a2": "A2 (greedy)", "far": r"\ours{}"}
+E3_NAMES = {"a1_free": "free", "a1_norepair": "schema", "a1": "schema + repair"}
 ORDER = ["smartllm", "smartllm_l", "b1", "a1", "a1_greedy", "a2", "far"]
 CONFIGS = ["p1_0.1", "p2", "p3", "comb"]
 CFG_NAME = {"nominal": "Nominal", "p1_0.05": "P1 0.05", "p1_0.1": "P1 0.1", "p1_0.2": "P1 0.2", "p2": "P2",
@@ -96,28 +99,32 @@ def table_e2(recs):
             tcr = mean(recs, m, c, "TCR")[0]
             sr = mean(recs, m, c, "SR")[0]
             cells.append(f"{fmt(tcr)} / {fmt(sr)}")
-        calls = np.mean([d["llm_calls_online"] for d in recs if d["method"] == m and d["config"] in CONFIGS
-                         and d.get("llm_calls_online") is not None] or [np.nan])
-        rows.append(f"{NAMES[m]} & " + " & ".join(cells) + f" & {fmt(None if np.isnan(calls) else float(calls), 2)} \\\\")
-    tab = tabular("lccccc", r"Method & P1 ($p$=0.1) & P2 (dropout) & P3 (relocation) & Comb & Online calls\\", rows)
-    return tab, wrap("table*", "e2", r"Robustness (E2): TCR / SR under each perturbation (tasks with $\ge$2 robots), "
-                     "and online LLM calls per perturbed episode.")
+        calls = [mean(recs, m, c, "llm_calls_online")[0] for c in ("p2", "p3")]
+        rows.append(f"{NAMES[m]} & " + " & ".join(cells) + f" & {fmt(calls[0], 1)} / {fmt(calls[1], 1)} \\\\")
+    tab = tabular("lccccc", r"Method & P1 ($p$=0.1) & P2 (dropout) & P3 (relocation) & Comb & Online calls P2 / P3\\", rows)
+    return tab, wrap("table*", "e2", r"Robustness (E2): TCR / SR under each perturbation on the 31 tasks with $\ge$2 robots "
+                     r"(93 episodes; P3 and Comb only where a relocation is possible, 49 episodes), and online LLM calls per "
+                     r"episode under P2 and P3. B1 was run only under P2 and P3.")
 
 
 def table_e3(recs):
     rows = []
     for m, fam in (("a1_free", "graph_free"), ("a1_norepair", "graph_norepair"), ("a1", "graph")):
-        plans = list((RES / "plans").glob(f"*/{fam}/*.json"))
-        valid = [json.loads(p.read_text()) for p in plans]
-        vr = np.mean([1.0 if v.get("valid") else 0.0 for v in valid]) if valid else None
-        rounds = np.mean([v.get("rounds", 0) for v in valid]) if valid else None
-        calls = np.mean([v["cost"]["calls"] for v in valid]) if valid else None
-        cells = [fmt(vr), fmt(rounds), fmt(calls, 1)] + [fmt(mean(recs, m, "nominal", k)[0]) for k in ("Exe", "TCR", "SR")]
-        label = NAMES.get(m, m) if m != "a1" else "schema + repair (\\ours{})"
-        rows.append(f"{label} & " + " & ".join(cells) + r" \\")
-    tab = tabular("lcccccc", r"Decoding & Valid & Rounds & Calls & Exe & TCR & SR\\", rows)
-    return tab, wrap("table", "e3", "Constrained decoding and repair (E3), nominal, CP-SAT allocation, no monitor.",
-                     r"\setlength{\tabcolsep}{3pt}")
+        valid = [json.loads(p.read_text()) for p in (PLAN_DIR / fam).glob("*.json")]
+        if not valid:
+            continue
+        pf = np.mean([1.0 if v.get("parse_failures") else 0.0 for v in valid])
+        vr = np.mean([1.0 if v.get("valid") else 0.0 for v in valid])
+        rounds = np.mean([v.get("rounds", 0) for v in valid])
+        calls = np.mean([v["cost"]["calls"] for v in valid])
+        tok = np.mean([v["cost"]["prompt_tokens"] + v["cost"]["completion_tokens"] for v in valid]) / 1000
+        cells = [fmt(pf), fmt(vr), fmt(rounds), fmt(calls, 1), fmt(tok, 1)] + \
+            [fmt(mean(recs, m, "nominal", k)[0]) for k in ("Exe", "TCR", "SR")]
+        rows.append(f"{E3_NAMES[m]} & " + " & ".join(cells) + r" \\")
+    tab = tabular("lcccccccc", r"Decoding & Unparsed & Valid & Rounds & Calls & kTok & Exe & TCR & SR\\", rows)
+    return tab, wrap("table", "e3", "Constrained decoding and repair (E3): 108 plans per variant, executed nominally with "
+                     "CP-SAT and no monitor. Unparsed: output is not a task graph; Valid: passes the validator after repair; "
+                     "kTok: prompt + completion tokens per plan (thousands).", r"\setlength{\tabcolsep}{2.5pt}")
 
 
 def holm(pvals):

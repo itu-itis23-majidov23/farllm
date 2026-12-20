@@ -304,6 +304,10 @@ class Executor:
                 "PickupObject": env.held(i) == oid}.get(a.skill, False)
         if skip:
             return 0, True, "", False
+        if o["objectType"] == "Blinds" and a.skill in ("OpenObject", "CloseObject"):
+            # AI2-THOR 5.0 hangs (server timeout) on opening/closing Blinds: fail the action without calling it
+            self.total_exec += 1
+            return 1, False, "Blinds cannot be opened or closed", True
         nav = 0 if env.near(i, oid) else (env.goto(i, oid) or 1)
         closed = env.closed_container(oid)
         if closed is not None and a.skill != "OpenObject" and a.skill != "CloseObject":
