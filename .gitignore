@@ -12,3 +12,8 @@ slides/*.nav
 slides/*.out
 slides/*.snm
 slides/*.toc
+
+# local presentation material
+slides/script.md
+scripts/compose_demo.py
+scripts/record_demo.py
