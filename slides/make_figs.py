@@ -4,7 +4,7 @@
 
 Colours: one fixed colour per method in every chart (FAR-LLM blue, A1 orange, B1 aqua, SMART-LLM-L yellow,
 SMART-LLM grey); the E3 decoding variants use one blue ramp, light -> dark, from free to schema + repair.
-sim_kitchen.png / demo_poster.png are frames of the demo video (scripts/compose_demo.py).
+sim_kitchen.png / demo_poster.png are frames of the demo video.
 """
 import json
 import sys

@@ -48,7 +48,7 @@ farllm/
   exec/               discrete-event executor, FAR-LLM and B1 monitors, failure injection
   baselines/          SMART-LLM prompt port and code tracer
   eval/               experiment runner, metrics, analysis (tables, figure, statistics)
-scripts/              background launcher, thermal guard, smoke tests, demo-video recording
+scripts/              background launcher, thermal guard, smoke tests
 docs/                 demo video (GIF for this page, MP4 for slides)
 tests/                allocator tests (CP-SAT vs. brute force)
 report/               IEEE report (LaTeX), generated tables, figure and statistics
