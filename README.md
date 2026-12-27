@@ -2,6 +2,10 @@
 
 YZV406E Robotics (ITU, Fall 2026) term project.
 
+![FAR-LLM recovering from a hidden object in AI2-THOR](docs/demo.gif)
+
+*A recorded run in AI2-THOR. Three robots get "Put apple in fridge and switch off the light", and after planning the apple is hidden in a closed cabinet. robot1 fails to pick it up, and the monitor asks the LLM to rewrite only that subtask (one call). CP-SAT re-assigns the new subtask to robot3, while robot2 switches off the light undisturbed. The task completes at step 34. Full-resolution video: [`docs/demo.mp4`](docs/demo.mp4).*
+
 LLM-based multi-robot planners such as [SMART-LLM](https://github.com/SMARTlab-IU/SMART-LLM) (IROS 2024) let the LLM decompose the instruction, allocate robots and write the plan. The plan then runs open loop, so a single failed action, a robot that drops out or a moved object makes the task fail. FAR-LLM changes three things:
 
 1. **Decomposition only.** The LLM outputs a typed JSON task graph, decoded under a per-scene JSON schema, so every skill and object it names exists. A symbolic validator checks the graph and returns its errors to the LLM for up to three repair rounds.
@@ -44,7 +48,8 @@ farllm/
   exec/               discrete-event executor, FAR-LLM and B1 monitors, failure injection
   baselines/          SMART-LLM prompt port and code tracer
   eval/               experiment runner, metrics, analysis (tables, figure, statistics)
-scripts/              background launcher, thermal guard, smoke tests
+scripts/              background launcher, thermal guard, smoke tests, demo-video recording
+docs/                 demo video (GIF for this page, MP4 for slides)
 tests/                allocator tests (CP-SAT vs. brute force)
 report/               IEEE report (LaTeX), generated tables, figure and statistics
 slides/               Beamer presentation
