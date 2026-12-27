@@ -17,3 +17,4 @@ slides/*.toc
 slides/script.md
 scripts/compose_demo.py
 scripts/record_demo.py
+temp.py

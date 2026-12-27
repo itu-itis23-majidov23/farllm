@@ -223,7 +223,7 @@
   \foreach \i in {1,2,3} \draw[arr] (e\i) -- (r\i);
   \node[pill, fill=good, anchor=south east] at (r1.north east) {no LLM call};
   \node[pill, fill=good, anchor=south east] at (r2.north east) {no LLM call};
-  \node[pill, fill=warn, anchor=south east] at (r3.north east) {1 LLM call};
+  \node[pill, fill=warn, anchor=south east] at (r3.north east) {LLM call};
   \node[ours, text width=12mm, minimum height=38mm, right=4mm of r2] (cp) {CP-SAT\\ re-solve\\ (ms)};
   \foreach \i in {1,2,3} \draw[arr] (r\i.east) -- (r\i.east -| cp.west);
 \end{tikzpicture}
@@ -266,7 +266,7 @@
 \vspace{5mm}
 
 \begin{tikzpicture}
-  \node[card, text width=0.8\textwidth, font=\small] {Every random draw is seeded by (task, seed, perturbation)\\ $\Rightarrow$ \textbf{every method faces exactly the same failures}};
+  \node[card, text width=0.8\textwidth, font=\small] {Every random draw is seeded by (task, seed, perturbation)\\ $\Rightarrow$ \textbf{every method faces the same seeded protocol}};
 \end{tikzpicture}
 \end{frame}
 
@@ -301,7 +301,7 @@ A2 & greedy & monitor\\
 \end{frame}
 
 % ---------------------------------------------------------------------------
-\begin{frame}{E1 --- nominal tasks: let the solver allocate}
+\begin{frame}{E1 --- nominal tasks: checked task graph + solver}
 \begin{columns}[c]
 \begin{column}{0.52\textwidth}
 \includegraphics[width=\linewidth]{e1_tcr.pdf}
@@ -316,7 +316,7 @@ A2 & greedy & monitor\\
   \item executable plans: 0.36 $\to$ \textbf{0.86}
   \item 14\% of SMART-LLM programs cannot even be traced
   \item with 4 robots: SMART-LLM-L 0.06, A1 0.67
-  \item CP-SAT vs.\ greedy: planned makespan $-5\%$
+  \item CP-SAT vs.\ greedy: TCR 0.74 vs.\ 0.71, planned makespan $-5\%$
 \end{itemize}
 \end{column}
 \end{columns}
@@ -336,7 +336,7 @@ A2 & greedy & monitor\\
 \scriptsize
 \begin{itemize}
   \item \textbf{the monitor does the work}: dropout 0.12 $\to$ \textbf{0.39}, hidden object 0.04 $\to$ \textbf{0.47}; A2 (greedy + monitor) is as good
-  \item action failures cost nothing: \textbf{0.70} at every $p$, with \textbf{no LLM call}
+  \item action failures: TCR stays at \textbf{0.70} for every $p$; \textbf{retries need no LLM call}
   \item full re-planning (B1) almost never recovers ($\le$0.05) and uses more calls (1.6 vs.\ 0.4 under dropout)
 \end{itemize}
 \end{frame}

@@ -5,8 +5,9 @@ P2  robot dropout: one robot with assigned work stops at a time drawn uniformly 
     method's own nominal makespan; it drops whatever it holds.
 P3  relocation: before execution (after planning) one task-relevant pickupable object is moved
     into a closed openable receptacle (drawer/cabinet), so the original plan needs an extra step.
-All random draws come from streams seeded by (task, seed, perturbation), so every method faces the
-same perturbation draws for the same episode.
+All random draws come from streams seeded by (task, seed, perturbation), so every method uses the
+same streams for the same episode. P3 relocations are identical across methods; the P1 action that fails and
+the P2 robot and time also depend on the method's own plan.
 """
 from __future__ import annotations
 
